@@ -1,7 +1,7 @@
 # Blueprint — health-coach-mcp MVP
 
 > Objective: implement `docs/CAPABILITY.md` (approved 2026-10-13) as a Go MCP server, in PR-sized steps.
-> Mode: **git + gh** (repo `athosmartinez/health-coach-mcp`, default branch `main`; private when this plan was written).
+> Mode: **git + gh** (repo `athosandrade/health-coach-mcp`, default branch `main`; private when this plan was written).
 > Plan status: active · steps: 13 · max parallelism: 3 (after Step 1) · adversarial review: done (2026-10-13)
 
 ## How to execute a step (applies to every step)
@@ -108,7 +108,7 @@ stable error codes and partial-day handling; §2 fixes TZ and units; R4 (logs wi
 - **R6:** in `main`, `-transport=http` with a non-loopback `-addr` and no `HCM_HTTP_TOKEN` → error at startup.
 - `internal/tools/schema.go`: helper `inputSchema[In](enums map[string][]string)` over `jsonschema.For[In]()`.
 
-**Verification.** Table tests: `Confidence` (6/7/20/21), `LocalDate` (invalid, 29-02), `SleepDay` (23:00→09:24 BRT lands on the end day), `ErrorResult` checked **via the in-memory client** (`IsError=true`, text parses as JSON with `code`), middleware doesn't log arguments (captured `slog` handler), `-addr 0.0.0.0:8787` without a token fails.
+**Verification.** Table tests: `Confidence` (6/7/20/21), `LocalDate` (invalid, 29-02), `SleepDay` (a night across midnight lands on the end day), `ErrorResult` checked **via the in-memory client** (`IsError=true`, text parses as JSON with `code`), middleware doesn't log arguments (captured `slog` handler), `-addr 0.0.0.0:8787` without a token fails.
 
 **Exit criteria.** `server_info` passes with `New(Deps{Cfg: {TimeZone}})`; godoc on the contracts; CLAUDE.md Layout updated.
 PR review (Go/security/test reviewers) fixes applied in the same PR: see "Fixed contracts".
@@ -236,7 +236,7 @@ source needs `client_secret.json`, whose absence must not stop the memory tools 
   `Delta`; `EWMA(alpha = 0.25)` (≈ 7-day window); `Slope` (least squares, kg/week); `Trend(this, prev, minThreshold)`;
   `Adherence(values, target, tolerance)` ignoring days flagged partial.
 - `AssessReadiness(th, hrvZ, rhrDelta Signal{Value, Nights}, asleepMin *float64)` → `{level, reasons[], confidence}`; thresholds in one place (`DefaultThresholds()`); a signal with a baseline under 7 nights counts as missing.
-- `QualityFlags`: `low_hr_for_activity` (vigorous types — JIU_JITSU, RUNNING, STRENGTH_TRAINING, HIIT… — with average HR < 100 bpm over ≥ 30 min), `no_hr_data`, `manual_entry`, `partial_day`, `likely_incomplete_nutrition`.
+- `QualityFlags`: `low_hr_for_activity` (vigorous types such as RUNNING, STRENGTH_TRAINING and HIIT, with average HR < 100 bpm over ≥ 30 min), `no_hr_data`, `manual_entry`, `partial_day`, `likely_incomplete_nutrition`.
 - `SleepOnsetConsistency(startMinutesOfDay []int)` → sd in minutes with midnight wraparound.
 
 **Verification.** Table tests: gaps, n = 6 → z `nil`, sd = 0, exact boundaries (−1.5, +5, 360), HRV missing +
@@ -251,11 +251,11 @@ EWMA against values computed by hand.
 ## Step 6a — Data: sleep, HRV, resting HR + cache
 **Branch:** `feat/data-recovery` · **Tier:** strongest · **Depends on:** 2, 4b, 5
 
-**Context brief.** Bridge API (4b) → metrics (5) with the cache (2). Real shapes observed on 2026-10-13
+**Context brief.** Bridge API (4b) → metrics (5) with the cache (2). Record shapes of the API
 (reproduce them as **synthetic** fixtures):
-- `sleep`: `{start, end, minutesAsleep, minutesAwake, minutesToFallAsleep, sleepType:"STAGES", stageMinutes{…}, stages[…], totalMinutes, source:"Google Fitbit Air"}`.
+- `sleep`: `{start, end, minutesAsleep, minutesAwake, minutesToFallAsleep, sleepType:"STAGES", stageMinutes{…}, stages[…], totalMinutes, source:"<device label>"}`.
 - `heart-rate-variability`: samples `{time, rootMeanSquareOfSuccessiveDifferencesMilliseconds, metadata{highFrequencyPower, lowFrequencyPower}}`.
-- `daily-resting-heart-rate`: `{date, beatsPerMinute:"57" (string), dailyRestingHeartRateMetadata{calculationMethod}}`.
+- `daily-resting-heart-rate`: `{date, beatsPerMinute:"<bpm>" (string), dailyRestingHeartRateMetadata{calculationMethod}}`.
 Cache rules in CAPABILITY §5.3 (settled ≥ 3 days, never `null`/partial, `algo_version`, closed list of keys).
 
 **Tasks — first, the client fixes from the PR #6 review** (in `internal/googlehealth`, before building on it):
@@ -274,19 +274,19 @@ in flight, one test with the real `auth.TokenSource`.
 (not by calendar date); `RestingHR(range)` (parse the string bpm); cache read/write per §5.3, rows keyed by
 `metrics.AlgoVersion` (one constant for the whole cache); `Now` from `Deps`. *(Built as one call,
 `Source.Recovery(from, to)`, returning nights with their HRV and resting HR plus `Series(key)`: one live fetch fills
-both sleep and HRV, since the HRV median needs the night's window. Fitbit records only — Apple Health copies of sleep
-and resting HR exist in the real data.)* Wire `googlehealth.New` + `auth.NewTokenSource` in `main` so a missing
+both sleep and HRV, since the HRV median needs the night's window. Fitbit records only: another platform can hold copies of
+sleep and resting HR.)* Wire `googlehealth.New` + `auth.NewTokenSource` in `main` so a missing
 `client_secret.json` or sign-in does not stop startup (health tools then answer `auth_expired`; memory tools keep
 working). The client filters by the local day of each record: HRV samples of a night that starts the evening before
 need `List(HeartRateVariability, date−1, date)`, then the session window narrows them. *(PR #7 review: main-sleep
 records ≤ 3 h apart are one night split by a wake-up, overlapping copies keep the longer; HRV needs ≥ 12 samples
 covering ≥ 50% of the night's 5-min slots and ≥ 25% of each half; stages only when `SUCCEEDED`, minute bounds with 2 min
-of rounding slack (checked against the real records); resting HR carries its method and only a lone `WITH_SLEEP` value
+of rounding slack; resting HR carries its method and only a lone `WITH_SLEEP` value
 is cached; `BaselineSeries` drops provisional nights and non-standard resting HR; rows carry their zone; an unreadable
 record taints only its day; `Excluded`/`Empty` report what was left out.)*
 
-**Verification.** Fake API: sleep 23:10→07:40 counted on the end day; a 20-min nap the same day ignored;
-HRV sample at 23:30 belongs to the night that ends the next day; D-5 cache hit, D-1 always live; `nil` value
+**Verification.** Fake API: sleep across midnight counted on the end day; a 20-min nap the same day ignored;
+HRV sample before midnight belongs to the night that ends the next day; D-5 cache hit, D-1 always live; `nil` value
 not cached; changing `algoVersion` forces a refetch; deleting the table → identical results.
 
 **Exit criteria.** No direct API call outside `internal/googlehealth`; coverage ≥ 85%.
@@ -297,9 +297,9 @@ not cached; changing `algoVersion` forces a refetch; deleting the table → iden
 ## Step 6b — Data: steps, AZM, exercise, nutrition, calories, weight, body fat
 **Branch:** `feat/data-activity` · **Tier:** strongest · **Depends on:** 6a
 
-**Context brief.** Real shapes (2026-10-13, reproduce as synthetic): `steps` arrives from `Google Fitbit Air`
-**and** `com.apple.health.<UUID>` → use `Reconcile` (I2), never a raw sum; `exercise`
-`{displayName, exerciseType:"JIU_JITSU", activeDuration:"3600s", start, end, metricsSummary{averageHeartRateBeatsPerMinute (string), caloriesKcal, heartRateZoneDurations}}`;
+**Context brief.** Record shapes (reproduce as synthetic): `steps` can arrive from the band
+**and** from another platform → use `Reconcile` (I2), never a raw sum; `exercise`
+`{displayName, exerciseType:"<type>", activeDuration:"<seconds>s", start, end, metricsSummary{averageHeartRateBeatsPerMinute (string), caloriesKcal, heartRateZoneDurations}}`;
 `nutrition-log` per item `{foodDisplayName, mealType, energy{kcal}, nutrients[{nutrient, quantity{grams}}], totalCarbohydrate, totalFat, serving, start, end}`;
 `weight` `{time, weightGrams}` → kg (I5). Check with `--dry-run` and with docs which day boundary
 `daily-rollup`/`reconcile` use; if it's UTC, request by local bounds (`Bounds(tz)`).
@@ -308,24 +308,23 @@ not cached; changing `algoVersion` forces a refetch; deleting the table → iden
 `Exercises(range)` (with average HR, **max HR** via `heart-rate` in the window if the summary doesn't have it,
 zones, `manual_entry` if there's no HR), `Nutrition(date)` (items + totals; totals with partial coverage
 flagged — e.g. protein present in only some items), `Weight(range)`, `BodyFat(range)`.
-Check the low-HR list (`metrics.IsVigorous`) against the `exerciseType` values the API really returns (only
-`JIU_JITSU` is confirmed), and `metrics.IsMainMeal` against the real `mealType` values. *(Real data, 2026-10-17,
-structure and counts only: the daily rollup is a merged total per local civil day, not a sum of the band and the
-phone (it equals `reconcile` summed on 11 of 14 days, within 1% on 2), so steps, AZM and total calories come from
+Check the low-HR list (`metrics.IsVigorous`) against the `exerciseType` values the API really returns,
+and `metrics.IsMainMeal` against the real `mealType` values. *(Decisions from a check of the record
+structure: the daily rollup is a merged total per local civil day, not a sum of the sources
+(it agrees with `reconcile` summed on most days), so steps, AZM and total calories come from
 `dailyRollUp`; AZM rollup sums are already Active Zone Minutes (cardio/peak count 2), and a day the band recorded
-steps without a rollup row is 0 AZM; manual exercise entries still carry band HR and zones, so `manual_entry` comes
+steps without a rollup row is 0 AZM; manual exercise entries can still carry band HR and zones, so `manual_entry` comes
 from `recordingMethod=MANUAL` and `no_hr_data` from a missing average; max HR comes from `heart-rate` samples in the
-session window (`ListBetween`, ~1 sample/2 s), only when asked; real exercise types: STRENGTH_TRAINING, JIU_JITSU,
-MARTIAL_ARTS, PILATES, RUNNING, TREADMILL, CORE_TRAINING — TREADMILL stays out of the low-HR list (it may be a
-walk); real meal types BREAKFAST/LUNCH/DINNER/SNACK; carbs and fat from the item totals (the list repeats carbs);
-weight from every platform (the Apple reading is a separate scale reading), the day's first reading (morning
-weigh-in; `AlgoVersion` 2); body fat empty. PR #8 review: max HR is the highest 5-sample median, for at most 31
+session window (`ListBetween`, ~1 sample/2 s), only when asked; TREADMILL stays out of the low-HR list (it may be a
+walk); meal types BREAKFAST/LUNCH/DINNER/SNACK; carbs and fat from the item totals (the list repeats carbs);
+weight from every platform (a scale may sync through another one), the day's first reading (a later reading
+of the day can run higher; `AlgoVersion` 2). PR #8 review: max HR is the highest 5-sample median, for at most 31
 sessions per call; `ActivityDay.Worn` lets nutrition_day leave non-worn days out of energy balance; nutrition series
 carry complete totals only.)*
 
 **Verification.** Fake API: steps from 2 sources not doubled; exercise without HR → `no_hr_data`, logged by hand
 → `manual_entry`;
-average HR 81 in 60 min of JIU_JITSU → `low_hr_for_activity`; today with `partial_day`; nutrition with protein
+average HR below 100 in a vigorous session of 30 min or more → `low_hr_for_activity`; today with `partial_day`; nutrition with protein
 in 1 of 3 items → partial total.
 
 **Exit criteria.** Every method of the `Source` interface covered; coverage ≥ 85%.
@@ -383,8 +382,8 @@ protein → partial total; only snacks → `likely_incomplete`.
 - A day without food items is `no_data`, never a 0 kcal day: the balance would read as a large deficit. The hint
   names the cause (unreadable records, food only from another platform, nothing logged).
 - Totals keep the healthdata rule: a total misses items when `complete` is false and is then a lower bound. The kcal
-  delta and the energy balance read a complete kcal total only. Protein is a lower bound instead (user decision after
-  the real-data probe: on 5 of 10 days 1–3 items had no protein entry, nearly all under 50 kcal), so the protein delta
+  delta and the energy balance read a complete kcal total only. Protein is a lower bound instead (decision:
+  the items without a protein entry are mostly low-kcal), so the protein delta
   and `protein_g_per_kg` come from the partial total with `protein_g_lower_bound`. `partial_nutrient_totals` is raised for
   kcal and protein only (fiber, sugar and sodium are often absent from items, and no target reads them).
   `kcal_pct_of_target` uses the logged kcal even when partial, so a very low day stays visible.
@@ -459,7 +458,7 @@ R3 (no diagnosis/prescription, refer to a doctor), hybrid tone (directive on tra
 
 **Tasks.**
 - `claude mcp add health-coach -- <abs-path>/bin/health-coach-mcp`; Claude Desktop config; update README.
-- Daily: briefing in the morning, nutrition at night; `decision`s via `note_add`.
+- Each day: the briefing and the nutrition review; `decision`s via `note_add`.
 - Follow-ups: Q5 (publish the OAuth app "In production" unverified), Q6 (SpO2), Q7 (reconcile vs the app: ±3%).
 - Dated note in `docs/CAPABILITY.md` with findings; close the plan.
 
@@ -498,4 +497,4 @@ R3 (no diagnosis/prescription, refer to a doctor), hybrid tone (directive on tra
 - 2026-10-26 — Step 11: `auth.Scopes` reduced from 9 to the 4 categories of the data types read
   (activity_and_fitness, health_metrics_and_measurements, sleep, nutrition); a sign-in holding more still passes
   `MissingScopes`. Q6: SpO2 still empty, dropped from the MVP. Food log: the energy object holds only `kcal` and
-  `userProvidedUnit` (no renamed field); the few 0-kcal items carry no carbohydrate or fat.
+  `userProvidedUnit` (no renamed field); items with 0 kcal carry no carbohydrate or fat.

@@ -308,7 +308,7 @@ Two tools write the exercise log of Google Health. `exercise_log_add` creates on
 
 | Input | Rule |
 |---|---|
-| `exercise_type` | required text. One of the 47 types of the list below, in any letter case, with spaces or hyphens between its words (`jiu-jitsu` is `JIU_JITSU`). Any other text is an activity that is not in the list: 1 to 64 visible characters, the rule of a food name |
+| `exercise_type` | required text. One of the 47 types of the list below, in any letter case, with spaces or hyphens between its words (`trail-run` is `TRAIL_RUN`). Any other text is an activity that is not in the list: 1 to 64 visible characters, the rule of a food name |
 | `date` | optional local day the session started, `YYYY-MM-DD`; today when left out; never after today; at most 30 days before today |
 | `start_time` | optional local time, `HH:MM` on a 24-hour clock, in the coach's zone (`HCM_TZ`); required with `end_time`, and with a `date` before today |
 | `end_time` | optional local time, `HH:MM`; give this or `duration_min` |
@@ -318,7 +318,7 @@ Two tools write the exercise log of Google Health. `exercise_log_add` creates on
 
 - **The list of types:** `RUNNING`, `TREADMILL`, `TRAIL_RUN`, `WALKING`, `HIKING`, `BIKING`, `OUTDOOR_BIKE`, `MOUNTAIN_BIKE`, `STATIONARY_BIKE`, `SPINNING`, `SWIMMING`, `SWIMMING_POOL`, `SWIMMING_OPEN_WATER`, `ROWING`, `ROWING_MACHINE`, `ELLIPTICAL`, `STAIRCLIMBER`, `STRENGTH_TRAINING`, `WEIGHTLIFTING`, `FUNCTIONAL_STRENGTH_TRAINING`, `CALISTHENICS`, `CROSSFIT`, `HIIT`, `CIRCUIT_TRAINING`, `CORE_TRAINING`, `STRETCHING`, `YOGA`, `PILATES`, `JIU_JITSU`, `MARTIAL_ARTS`, `BOXING`, `KICKBOXING`, `MUAY_THAI`, `KARATE`, `TAEKWONDO`, `WRESTLING`, `SOCCER`, `BASKETBALL`, `VOLLEYBALL`, `TENNIS`, `PADEL`, `SURFING`, `DANCING`, `CLIMBING`, `JUMPING_ROPE`, `WORKOUT`, `OTHER`. Each one is a value of Google's `ExerciseType` enum. `test/fixtures/exercise-types.txt` holds the 181 values of the [DataPoint reference](https://developers.google.com/health/reference/rest/v4/users.dataTypes.dataPoints), read on 2026-11-15, and a test checks that every type of the tool is one of them.
 - **The schema has no `enum` for `exercise_type`.** An enum makes a client refuse an unknown activity before the server can log it. The description lists the values. The server cuts the spaces around the text, writes it in upper case and turns each run of spaces or hyphens into one `_`. A match is sent as that type. Any other text is sent as `OTHER`.
-- **The name.** For a listed type the server sends a readable English name made from the type (`Jiu jitsu` for `JIU_JITSU`); the reference says that Google replaces it with a name of its own. For `OTHER` the server sends the user's text, as given. That text follows the rule of a food name (see [The two tools](#the-two-tools)): only a text that the read filter keeps unchanged is accepted, so `workout_review` shows the name that was logged. An error names the rule and never the text.
+- **The name.** For a listed type the server sends a readable English name made from the type (`Trail run` for `TRAIL_RUN`); the reference says that Google replaces it with a name of its own. For `OTHER` the server sends the user's text, as given. That text follows the rule of a food name (see [The two tools](#the-two-tools)): only a text that the read filter keeps unchanged is accepted, so `workout_review` shows the name that was logged. An error names the rule and never the text.
 - **The start and the end.** Exactly one of `end_time` and `duration_min`.
   - With `start_time`, the session starts at that time of `date`. It ends `duration_min` later, or at `end_time`. An `end_time` after `start_time` on the clock is on the same local day. An `end_time` before `start_time` on the clock is on the next local day: a session across midnight. An `end_time` equal to `start_time` is a session without a length, and is refused.
   - Without `start_time`, only `duration_min` is allowed, and no `date` before today. The session ended now, at the whole minute, and started `duration_min` before. Its `date` is the local day of that start, which can be the day before.
@@ -559,7 +559,7 @@ Effects of a narrow read:
 
 Output forms:
 
-- **Session times are written in the coach's zone** (`2026-10-14T19:00:00-03:00`), as night and food times are.
+- **Session times are written in the coach's zone** (`2026-10-14T12:00:00-03:00`), as night and food times are.
 - **`nutrition_day` items include `entry_id`.** It is the stored name of an entry this server created for the linked account, or null.
 - **`workout_review` sessions include `entry_id`.** It is the stored name of a session this server created for the linked account, or null. The description says what a logged session looks like, and what `overlaps_band_session` marks on a session and on the result.
 - **A session can carry the flag `overlaps_band_session`, and so can a result with week totals.** `workout_review`, `weekly_report` and `morning_briefing` raise it in `quality_flags`. The description of `weekly_report` says what the flag marks. See [The exercise reads count the sessions of this server](#the-exercise-reads-count-the-sessions-of-this-server).
@@ -602,7 +602,7 @@ Logs:
 
 ### Not verified on the Free plan
 
-This code is deployed on Cloudflare Workers (Free plan) and in daily use. The points below have not been measured on that deploy yet; they come from the docs or from local tests:
+This code is deployed on Cloudflare Workers (Free plan) and in use. The points below have not been measured on that deploy yet; they come from the docs or from local tests:
 
 - **Object CPU.** The Durable Objects limits table says 30 seconds of CPU per request. The same page says that objects have the Workers per-invocation CPU limits. If the object has only 10 ms, a cold call over a year cannot work: `metric_series hrv` over 366 days parses about 36,000 HRV samples.
 - **Whether an object invocation has its own subrequest budget.** The design assumes that it has not: 50 for the whole request.

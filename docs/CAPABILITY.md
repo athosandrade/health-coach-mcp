@@ -1,7 +1,7 @@
 # Capability Contract — Health Coach MCP
 
 > Status: approved · 2026-10-13 · source: `docs/PRODUCT-BRIEF.md` + real reads from the
-> Google Health API (Fitbit Air) · next lane: `tdd-workflow`
+> Google Health API · next lane: `tdd-workflow`
 
 ## 1. Capability
 
@@ -33,13 +33,13 @@ coverage and source, so any model gives consistent advice.
 ### Invariants (data)
 | # | Invariant | Origin |
 |---|---|---|
-| I1 | Every aggregate metric returns `n_days` (coverage) and `confidence` (`low` < 7 days, `medium` 7–20, `high` ≥ 21 for 28d baselines). | 1 week of history today |
-| I2 | **Steps, distance and calories are never summed across sources.** Use the API's `reconcile` or daily rollup (both merge overlaps; the daily rollup is one total per local day) or filter on the primary source (`Google Fitbit Air`). | Steps can arrive from Fitbit Air **and** `com.apple.health.*` |
+| I1 | Every aggregate metric returns `n_days` (coverage) and `confidence` (`low` < 7 days, `medium` 7–20, `high` ≥ 21 for 28d baselines). | A new device has few days of history |
+| I2 | **Steps, distance and calories are never summed across sources.** Use the API's `reconcile` or daily rollup (both merge overlaps; the daily rollup is one total per local day) or filter on the primary source (the band). | Steps can arrive from the band **and** from another platform |
 | I3 | A missing day is `null`, never `0`. | ghealth behavior (presence-aware types) |
-| I4 | The "day" is the **local day** in the configured time zone (default `America/Sao_Paulo`); sleep belongs to the day it **ends**. | Timestamps arrive `-03:00`; a night starts on one local day and ends on the next |
+| I4 | The "day" is the **local day** in the configured time zone (default `America/Sao_Paulo`); sleep belongs to the day it **ends**. | Timestamps arrive with a UTC offset; a night starts on one local day and ends on the next |
 | I5 | Units: kg, kcal, g, bpm, ms, min, ml/kg/min (daily VO2 max). Conversion happens in the MCP, not in the LLM. | `weightGrams`, `rootMeanSquareOfSuccessiveDifferencesMilliseconds`, `vo2Max` |
-| I6 | Targets (kcal, protein, weekly workouts) are **versioned** with `effective_from`; adherence uses the target in force on that day. | Targets will change during recomposition |
-| I7 | Suspicious data comes back with `quality_flags`, it isn't hidden or "fixed". E.g. average HR of 81 bpm in 60 min of jiu-jitsu → `low_hr_for_activity`. | A session can report an average HR far below what its activity type implies |
+| I6 | Targets (kcal, protein, weekly workouts) are **versioned** with `effective_from`; adherence uses the target in force on that day. | Targets change over time |
+| I7 | Suspicious data comes back with `quality_flags`, it isn't hidden or "fixed". E.g. an average HR below 100 bpm in a vigorous session of 30 min or more → `low_hr_for_activity`. | A session can report an average HR far below what its activity type implies |
 
 ### Architecture preferences (changeable)
 - TypeScript on Cloudflare Workers: MCP over Streamable HTTP, OAuth 2.1 (`workers-oauth-provider`), coach memory and the daily cache in a SQLite Durable Object (`CoachStore`), OAuth clients and grants in KV (`OAUTH_KV`). Google Health client adapted from `ghealth` (Apache-2.0, see `NOTICE`).
@@ -63,7 +63,7 @@ Conventions for **every** tool:
 - Output is always structured (`StructuredContent`), with an envelope:
   ```json
   { "data": {…}, "coverage": {"n_days": 6, "confidence": "low"},
-    "sources": ["Google Fitbit Air"], "quality_flags": [], "generated_at": "…" }
+    "sources": ["Example Band"], "quality_flags": [], "generated_at": "…" }
   ```
 - Errors are tool errors (`IsError: true`) with a stable `code`: `auth_expired`, `scope_missing`,
   `upstream_unavailable`, `no_data`, `invalid_input`, `internal_error` (unexpected failure; the detail
@@ -325,8 +325,8 @@ CREATE TABLE daily_metrics (                                 -- cache (5.3)
 | # | Question | Default | Affects |
 |---|---|---|---|
 | Q5 | Publish the OAuth app as "In production" unverified to avoid the 7-day expiry? | Yes, after the first week of use | Stable operation |
-| Q6 | Daily SpO2 came back empty | Recheck in 3–5 nights; if it stays empty, drop it from the MVP. **2026-10-26: still empty** (no daily point in 30 days, no sample in 7): dropped from the MVP | none (optional) |
-| Q7 | Primary source per metric when there's overlap (Fitbit Air vs Apple Health) | daily rollup (merged) for steps/AZM/calories; Fitbit Air for HR/HRV/sleep/exercise/nutrition; every platform for weight and body fat (a scale may sync through the phone) | aggregates |
+| Q6 | Daily SpO2 came back empty | Recheck later; if it stays empty, drop it from the MVP. **2026-10-26: still empty**: dropped from the MVP | none (optional) |
+| Q7 | Primary source per metric when there's overlap (the band vs another platform) | daily rollup (merged) for steps/AZM/calories; the Fitbit platform for HR/HRV/sleep/exercise/nutrition; every platform for weight and body fat (a scale may sync through the phone) | aggregates |
 
 ## 9. Handoff
 

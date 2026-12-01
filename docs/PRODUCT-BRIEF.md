@@ -5,25 +5,25 @@
 > Shipped since: the TypeScript Cloudflare Worker in `workers/`, on the Workers Free plan, and in use. It is a remote MCP server (OAuth, Streamable HTTP). The Go stack in §10 was the original decision; that implementation was removed. The server also logs meals and completed workouts back to Google Health.
 
 ## 1. Who it's for
-The owner. One user, one Google Health account, one Fitbit Air (in use for 1 week).
-Starting a gym + diet routine.
+One user, with one Google Health account and a wearable that syncs with Google Health.
+The user wants one coach for training, diet and recovery.
 
 ## 2. The pain
-- The band generates a lot of data (HR, HRV, sleep, SpO2, steps), and I log diet and workouts
-  in the Google Health app, but **nobody connects the dots**: what to do today, whether the diet is working,
-  whether I'm recovering.
-- The Google Health app coach is locked to the app and a single LLM; it doesn't know my history,
-  lab tests or preferences, and doesn't reach me where I am (terminal, WhatsApp).
+- A wearable generates a lot of data (HR, HRV, sleep, SpO2, steps), and the Google Health app can hold a log of
+  diet and workouts, but **nobody connects the dots**: what to do today, whether the diet is working,
+  whether recovery is good enough.
+- The Google Health app coach is locked to the app and a single LLM; it doesn't know the user's history,
+  lab tests or preferences, and doesn't reach the user in other places (a terminal, a chat app).
 
 ## 3. Why now
-- Fitbit Air + new **Google Health API v4** (OAuth, webhooks, 40 data types, nutrition included).
+- The new **Google Health API v4** (OAuth, webhooks, 40 data types, nutrition included).
 - Legacy Fitbit Web API support ends on 2026-09-30 and the API shuts down on 2026-11-02 — the right moment to build directly on v4.
 - MCP has become the standard: one server serves Claude Code, Desktop, claude.ai, other LLMs and agents.
 
 ## 4. 10-star version
-A coach that knows me better than a nutritionist + personal trainer + doctor combined:
+A coach that knows the user better than a nutritionist + personal trainer + doctor combined:
 reads everything (wearable, diet, workouts, lab tests), proactively spots trends ("your HRV
-dropped 3 days in a row after evening workouts"), adjusts diet and training week by week,
+dropped several days in a row after hard workouts"), adjusts diet and training week by week,
 sees lab results evolve over years, and reaches out by message at the right moment.
 
 ## 5. MVP
@@ -60,7 +60,7 @@ wearables, proactive WhatsApp channel (comes with phase 2).
 ## 7. Success metrics (30 days)
 - **Daily use:** coach consulted ≥ 5 of 7 days without forcing it.
 - **Adherence:** % of days hitting protein and calories; planned vs. completed workouts.
-- **Metrics:** weight and body fat on the right trend; HRV and sleep stable or improving.
+- **Metrics:** weight, body fat, HRV and sleep move towards the goals that the user set.
 - **Decisions:** concrete adjustments made because of an insight (log them in the memory).
 
 ## 8. Risks
@@ -69,15 +69,15 @@ wearables, proactive WhatsApp channel (comes with phase 2).
 | Google Health API access for a new project not confirmed ("not onboarding new projects") | Blocks everything | **Validate `ghealth setup` + 1 real read BEFORE writing code** |
 | OAuth app in Testing → refresh token expires every ~7 days | Silent breakage | Move to "In production" unverified (single-user) or alert on expired token |
 | Restricted scopes; going over 100 users requires CASA | None (single-user) | Anti-goal: multi-user |
-| Fitbit Air may not produce every type (e.g. ECG, skin temp is Pixel Watch-only) | Gaps in metrics | Map real availability in the first week of data |
-| Few days of history (1 week) | 28d baseline unreliable at first | Metrics report `confidence`/`n_days` |
+| A wearable may not produce every type (e.g. ECG, skin temp is Pixel Watch-only) | Gaps in metrics | Map real availability in the first week of data |
+| Few days of history with a new device | 28d baseline unreliable at first | Metrics report `confidence`/`n_days` |
 | LLM giving medical-sounding advice | Health | Guardrail in the tools/prompts: flag + refer to a doctor; never prescribe medication |
 | Sensitive data (lab tests, medication) in the cloud in phase 2 | Privacy | Encryption at rest, auth on the HTTP endpoint, secrets outside the repo |
 | 1s HR = huge payload for the LLM | Tokens/cost | Tools return aggregates; raw only on demand and paginated |
 
 ## 9. Recommendation
 **GO**, with a gate: before any code, confirm that `ghealth` authenticates and reads real data
-from the Fitbit Air (sleep, HRV, nutrition log). If it reads, the next lane is
+from the user's account (sleep, HRV, nutrition log). If it reads, the next lane is
 `product-capability` (capability contract: tools, schemas, storage) → plan → implementation.
 
 ## 10. Decisions
